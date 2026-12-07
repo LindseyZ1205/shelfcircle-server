@@ -5,6 +5,7 @@ import { connectDatabase, disconnectDatabase } from "./src/database";
 try {
   await connectDatabase();
   const app = createApp();
+  await app.locals.sessionStore.collectionP;
   const port = Number(process.env.PORT || 4001);
   const server = app.listen(port, () => console.log(`ShelfCircle API ready on port ${port}`));
   const close = () => server.close(async () => { await app.locals.sessionStore.close(); await disconnectDatabase(); process.exit(0); });

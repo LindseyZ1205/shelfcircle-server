@@ -79,7 +79,9 @@ export default function routes(app: Express, provider: BookProvider) {
   app.get("/api/books/:workId", async (req, res) => {
     const id = workId(parameter(req, "workId"));
     const remote = await provider.details(id);
-    const book = await Books.findByIdAndUpdate(id, { $set: remote }, { upsert: true, returnDocument: "after", runValidators: true }).lean();
+    const existing = await Books.findById(id).lean();
+    // A direct work response may omit author names/year that were known from search.
+    const book = await Books.findByIdAndUpdate(id, { $set: { ...remote, authors: remote.authors.length ? remote.authors : existing?.authors || [], firstPublishYear: remote.firstPublishYear ?? existing?.firstPublishYear ?? null } }, { upsert: true, returnDocument: "after", runValidators: true }).lean();
     const memberships = await CollectionItems.find({ book: id }).lean();
     res.json({ book, reviews: await Promise.all((await Reviews.find({ book: id }).sort({ createdAt: -1 }).lean()).map(reviewView)), collections: await Promise.all((await Collections.find({ _id: { $in: memberships.map((item) => item.collection) } }).lean()).map((item) => collectionView(item))) });
   });
