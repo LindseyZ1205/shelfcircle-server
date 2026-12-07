@@ -5,7 +5,7 @@ import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
 import { createApp } from "../app";
 import { connectDatabase, disconnectDatabase } from "../src/database";
-import { Bookmarks, CollectionItems, ReaderProfile, CuratorProfile, ModeratorProfile, Reviews, Users } from "../src/models";
+import { Books, Bookmarks, Collections, CollectionItems, ReaderProfile, CuratorProfile, ModeratorProfile, Reviews, Users } from "../src/models";
 import type { BookProvider } from "../src/openlibrary";
 import { HttpError, verifyPassword } from "../src/security";
 
@@ -109,6 +109,32 @@ test("owners can delete their own content; signout removes only that login", asy
   assert.equal((await reader.call("/api/bookmarks/OL1W", "DELETE")).status, 200); assert.equal(await Bookmarks.countDocuments({ user: readerId, book: "OL1W" }), 0);
   assert.equal((await reader.call("/api/auth/signout", "POST")).status, 200); assert.equal((await reader.call("/api/me")).status, 401); assert.equal((await curator.call("/api/me")).status, 200);
   assert.equal(await Users.countDocuments(), 4);
+});
+
+test("public profiles and full list pages keep older content beyond previous limits", async () => {
+  const owner = (await other.call("/api/me")).body._id;
+  const ids = Array.from({ length: 105 }, (_, i) => `OL${9000000 + i}W`);
+  const shelves = ids.map((_, i) => `full-list-collection-${i}`);
+  const reviewIds = ids.slice(0, 31).map((_, i) => `full-list-review-${i}`);
+  const baseline = (await anonymous.call("/api/collections")).body.length;
+  try {
+    await Books.insertMany(ids.map((id) => ({ _id: id, workId: id, title: `Fixture ${id}`, authors: [] })));
+    await Bookmarks.insertMany(ids.map((book, i) => ({ _id: `full-list-bookmark-${i}`, user: owner, book, createdAt: new Date(2020, 0, i + 1) })));
+    await Reviews.insertMany(reviewIds.map((_id, i) => ({ _id, user: owner, book: ids[i], rating: 4, text: "Older fixture review", createdAt: new Date(2020, 0, i + 1) })));
+    await Collections.insertMany(shelves.map((_id, i) => ({ _id, user: owner, title: `Older shelf ${i}`, createdAt: new Date(2020, 0, i + 1) })));
+    const profile = await anonymous.call(`/api/users/${owner}`);
+    assert.equal(profile.status, 200); noPrivate(profile.body);
+    assert.equal(profile.body.reviews.length, 31); assert.equal(profile.body.collections.length, 105); assert.equal(profile.body.bookmarks.length, 105);
+    assert.ok(profile.body.reviews.some((r: any) => r._id === reviewIds[0]));
+    assert.ok(profile.body.collections.some((c: any) => c._id === shelves[0]));
+    assert.ok(profile.body.bookmarks.some((b: any) => b.workId === ids[0]));
+    const bookmarks = await other.call("/api/bookmarks"); assert.equal(bookmarks.body.length, 105);
+    const global = await anonymous.call("/api/collections"); assert.equal(global.body.length, baseline + 105);
+    const home = await other.call("/api/home"); assert.equal(home.body.reviews.length, 12); assert.equal(home.body.collections.length, 8); assert.equal(home.body.personal.reviews.length, 6); assert.equal(home.body.personal.bookmarks.length, 6);
+  } finally {
+    await Reviews.deleteMany({ _id: { $in: reviewIds } }); await Collections.deleteMany({ _id: { $in: shelves } });
+    await Bookmarks.deleteMany({ user: owner, book: { $in: ids } }); await Books.deleteMany({ _id: { $in: ids } });
+  }
 });
 
 test("production cookies are secure and rejected database names are not seeded", async () => {

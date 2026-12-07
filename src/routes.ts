@@ -17,7 +17,7 @@ export default function routes(app: Express, provider: BookProvider) {
     const books = detail ? await Books.find({ _id: { $in: entries.map((item) => item.book) } }).lean() : [];
     return { ...collection, owner: await userView(collection.user), bookCount: entries.length, ...(detail ? { books } : {}) };
   };
-  const bookmarkList = async (user: string, limit = 100) => Promise.all((await Bookmarks.find({ user }).sort({ createdAt: -1 }).limit(limit).lean()).map(async (item) => ({ ...item, workId: item.book, book: await Books.findById(item.book).lean() })));
+  const bookmarkList = async (user: string, limit = 0) => Promise.all((await Bookmarks.find({ user }).sort({ createdAt: -1 }).limit(limit).lean()).map(async (item) => ({ ...item, workId: item.book, book: await Books.findById(item.book).lean() })));
   const ownedCollection = async (req: Request, id: string) => {
     const user = await currentUser(req);
     if (user.role !== "CURATOR") throw new HttpError(403, "Only curators can manage reading collections");
@@ -66,7 +66,7 @@ export default function routes(app: Express, provider: BookProvider) {
   });
   app.get("/api/users/:id", async (req, res) => {
     const id = parameter(req, "id"), user = await Users.findById(id).lean(); if (!user) throw new HttpError(404, "Member not found");
-    res.json({ user: publicUser(user), reviews: await Promise.all((await Reviews.find({ user: id }).sort({ createdAt: -1 }).limit(30).lean()).map(reviewView)), collections: await Promise.all((await Collections.find({ user: id }).sort({ createdAt: -1 }).limit(30).lean()).map((item) => collectionView(item))), bookmarks: await bookmarkList(id, 30) });
+    res.json({ user: publicUser(user), reviews: await Promise.all((await Reviews.find({ user: id }).sort({ createdAt: -1 }).lean()).map(reviewView)), collections: await Promise.all((await Collections.find({ user: id }).sort({ createdAt: -1 }).lean()).map((item) => collectionView(item))), bookmarks: await bookmarkList(id) });
   });
   app.get("/api/home", async (req, res) => {
     const user = await optionalUser(req);
@@ -112,7 +112,7 @@ export default function routes(app: Express, provider: BookProvider) {
     res.status(201).json({ ...saved, workId: id, book });
   });
   app.delete("/api/bookmarks/:workId", async (req, res) => { await Bookmarks.deleteOne({ user: (await currentUser(req))._id, book: workId(parameter(req, "workId")) }); res.sendStatus(200); });
-  app.get("/api/collections", async (_req, res) => { res.json(await Promise.all((await Collections.find().sort({ createdAt: -1 }).limit(100).lean()).map((item) => collectionView(item)))); });
+  app.get("/api/collections", async (_req, res) => { res.json(await Promise.all((await Collections.find().sort({ createdAt: -1 }).lean()).map((item) => collectionView(item)))); });
   app.post("/api/collections", async (req, res) => {
     const user = await currentUser(req); if (user.role !== "CURATOR") throw new HttpError(403, "Only curators can create collections");
     const input = body(req), saved = await Collections.create({ user: user._id, title: string(input.title, "Title", 150, true), description: string(input.description ?? "", "Description", 3000) });
